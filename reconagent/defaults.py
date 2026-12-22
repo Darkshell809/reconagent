@@ -1,0 +1,57 @@
+"""Built-in defaults so reconagent runs with zero config files.
+
+Resolution order (later wins):
+    DEFAULT_CONFIG  ->  config file (if present/given)  ->  env vars  ->  CLI flags
+
+Scope is special: if no explicit allowlist is configured, it is derived from
+the --target at runtime (see __main__.auto_scope), so you can point the tool at
+any site without editing a file.
+"""
+from __future__ import annotations
+
+import copy
+import os
+
+DEFAULT_CONFIG: dict = {
+    "llm": {
+        "model": "anthropic/claude-sonnet-4-5",
+        "temperature": 0.2,
+        "max_tokens": 4096,
+    },
+    "agent": {
+        "max_steps": 40,
+        "tool_output_limit": 8000,
+        "parallel": True,
+        "max_parallel": 3,
+    },
+    "sandbox": {
+        "image": "reconagent-sandbox:latest",
+        "network": "bridge",
+        "cpus": "2",
+        "memory": "2g",
+        "workdir": "/work",
+    },
+    # Empty allow -> auto-derived from the target. Deny always applies.
+    "scope": {
+        "allow": [],
+        "deny": ["*.gov", "*.mil"],
+    },
+}
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in (override or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def build_config(file_cfg: dict | None = None) -> dict:
+    """Merge defaults <- file <- env."""
+    cfg = _deep_merge(DEFAULT_CONFIG, file_cfg or {})
+    if os.getenv("RECON_MODEL"):
+        cfg["llm"]["model"] = os.environ["RECON_MODEL"]
+    return cfg

@@ -1,0 +1,42 @@
+# reconagent configuration — OPTIONAL.
+#
+# You do NOT need this file. With no config, defaults in reconagent/defaults.py
+# apply and scope is auto-derived from --target. Copy this to config.yaml only
+# when you want a fixed allowlist across runs or non-default settings.
+#
+# Leave scope.allow empty to keep auto-deriving scope from the target even when
+# using a config file; set it to pin a fixed allowlist instead.
+
+llm:
+  # Any LiteLLM model string. Examples:
+  #   anthropic/claude-sonnet-4-5
+  #   openai/gpt-5
+  #   ollama/llama3.1  (local)
+  model: "anthropic/claude-sonnet-4-5"
+  temperature: 0.2
+  max_tokens: 4096
+
+agent:
+  max_steps: 40            # hard cap on tool-call iterations per agent
+  tool_output_limit: 8000  # chars of tool output fed back to the model
+  parallel: true           # run phase-2 assessment agents concurrently
+  max_parallel: 3          # max concurrent agents (each gets its own sandbox)
+
+sandbox:
+  image: "reconagent-sandbox:latest"
+  network: "bridge"        # set "none" to fully isolate; bridge needed to reach targets
+  cpus: "2"
+  memory: "2g"
+  workdir: "/work"
+
+# Scope control. The agent is only permitted to act against hosts that match
+# an allow entry. Anything not matched is refused by the tool layer itself,
+# regardless of what the model asks for. THIS IS YOUR SAFETY RAIL.
+scope:
+  allow:
+    - "example.com"
+    - "*.example.com"
+    - "10.0.0.0/8"
+  deny:
+    - "*.gov"
+    - "*.mil"
