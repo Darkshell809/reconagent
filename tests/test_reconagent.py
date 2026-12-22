@@ -211,6 +211,26 @@ class TestVisualRecon(unittest.TestCase):
             self.assertEqual(manifest[1]["status"], "refused")  # out of scope
             self.assertIn("captured", out)
 
+    def test_parallel_preserves_order(self):
+        from reconagent.defaults import build_config
+        from reconagent.scope import Scope
+        from reconagent.core.state import RunState
+        from reconagent.tools import Toolbox
+        cfg = build_config(None)
+        cfg["scope"]["allow"] = ["*.example.com", "example.com"]
+        hosts = [f"https://h{n}.example.com" for n in range(12)]
+        with tempfile.TemporaryDirectory() as d:
+            st = RunState(d)
+            tb = Toolbox(FakeSandbox(cfg), Scope.from_config(cfg), st,
+                         screenshot_workers=6)
+            tb.visual_recon(hosts)
+            manifest = json.loads((Path(st.dir) / "screenshots.json").read_text())
+            st.close()
+            # order preserved despite concurrency
+            self.assertEqual([m["url"] for m in manifest], hosts)
+            self.assertTrue(all(m["file"] == f"screenshots/{i:03d}-h{i}.example.com.png"
+                                for i, m in enumerate(manifest)))
+
 
 class TestCoordinator(unittest.TestCase):
     def test_parallel_runs_all_phases(self):

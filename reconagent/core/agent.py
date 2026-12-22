@@ -41,6 +41,7 @@ class Agent:
         self.tools = Toolbox(
             sandbox, scope, state,
             limit=cfg["agent"]["tool_output_limit"],
+            screenshot_workers=cfg["agent"].get("screenshot_workers", 5),
         )
 
     def run(self, objective: str) -> str:

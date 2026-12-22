@@ -21,6 +21,7 @@ agent:
   tool_output_limit: 8000  # chars of tool output fed back to the model
   parallel: true           # run phase-2 assessment agents concurrently
   max_parallel: 3          # max concurrent agents (each gets its own sandbox)
+  screenshot_workers: 5    # concurrent screenshots during visual_recon
 
 sandbox:
   image: "reconagent-sandbox:latest"

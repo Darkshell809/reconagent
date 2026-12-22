@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from ..sandbox import Sandbox
@@ -150,11 +151,13 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
 
 
 class Toolbox:
-    def __init__(self, sandbox: Sandbox, scope: Scope, state, limit: int = 8000):
+    def __init__(self, sandbox: Sandbox, scope: Scope, state,
+                 limit: int = 8000, screenshot_workers: int = 5):
         self.sandbox = sandbox
         self.scope = scope
         self.state = state      # RunState, for findings
         self.limit = limit
+        self.screenshot_workers = max(1, screenshot_workers)
         self.done = False
         self.final_summary = ""
 
@@ -194,40 +197,49 @@ class Toolbox:
         cmd = f"python3 /opt/browser_driver.py {json.dumps(json.dumps(payload))}"
         return self._clip(self.sandbox.exec(cmd, timeout=90))
 
+    def _shoot_one(self, i: int, raw: str, in_sandbox_dir: str) -> dict:
+        url = raw if "//" in raw else "https://" + raw
+        ok, reason = self.scope.check_url(url)
+        if not ok:
+            return {"url": url, "status": "refused", "note": reason}
+        safe = re.sub(r"[^a-zA-Z0-9.-]", "_", url.split("//", 1)[-1])[:60]
+        fname = f"{i:03d}-{safe}.png"
+        payload = {"action": "screenshot", "url": url,
+                   "path": f"{in_sandbox_dir}/{fname}"}
+        raw_out = self.sandbox.exec(
+            f"python3 /opt/browser_driver.py {json.dumps(json.dumps(payload))}",
+            timeout=90,
+        )
+        try:
+            data = json.loads(raw_out.strip().splitlines()[-1])
+        except (json.JSONDecodeError, IndexError):
+            data = {"status": "error", "error": raw_out[:200]}
+        return {
+            "url": url,
+            "file": f"screenshots/{fname}",
+            "title": data.get("title", ""),
+            "http_status": data.get("http_status"),
+            "server": data.get("server", ""),
+            "status": data.get("status", "error"),
+            "error": data.get("error", ""),
+        }
+
     def visual_recon(self, urls: list[str]) -> str:
         screens_host = self.state.dir / "screenshots"
         screens_host.mkdir(exist_ok=True)
-        manifest = []
         in_sandbox_dir = "/work/screens"
         self.sandbox.exec(f"mkdir -p {in_sandbox_dir}")
 
-        for i, raw in enumerate(urls):
-            url = raw if "//" in raw else "https://" + raw
-            ok, reason = self.scope.check_url(url)
-            if not ok:
-                manifest.append({"url": url, "status": "refused", "note": reason})
-                continue
-            safe = re.sub(r"[^a-zA-Z0-9.-]", "_", url.split("//", 1)[-1])[:60]
-            fname = f"{i:03d}-{safe}.png"
-            payload = {"action": "screenshot", "url": url,
-                       "path": f"{in_sandbox_dir}/{fname}"}
-            raw_out = self.sandbox.exec(
-                f"python3 /opt/browser_driver.py {json.dumps(json.dumps(payload))}",
-                timeout=90,
-            )
-            try:
-                data = json.loads(raw_out.strip().splitlines()[-1])
-            except (json.JSONDecodeError, IndexError):
-                data = {"status": "error", "error": raw_out[:200]}
-            manifest.append({
-                "url": url,
-                "file": f"screenshots/{fname}",
-                "title": data.get("title", ""),
-                "http_status": data.get("http_status"),
-                "server": data.get("server", ""),
-                "status": data.get("status", "error"),
-                "error": data.get("error", ""),
-            })
+        # Screenshot hosts concurrently (each writes a distinct file; concurrent
+        # docker exec is safe). Results reassembled in input order.
+        results: dict[int, dict] = {}
+        workers = min(self.screenshot_workers, len(urls)) or 1
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = {ex.submit(self._shoot_one, i, raw, in_sandbox_dir): i
+                    for i, raw in enumerate(urls)}
+            for fut in as_completed(futs):
+                results[futs[fut]] = fut.result()
+        manifest = [results[i] for i in range(len(urls))]
 
         # pull the whole screens dir out of the sandbox in one shot
         self.sandbox.copy_out(f"{in_sandbox_dir}/.", str(screens_host))

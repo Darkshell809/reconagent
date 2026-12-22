@@ -149,9 +149,13 @@ Every run writes three formats to the run dir:
   sqlmap, a browser via Playwright, etc.) and rebuild.
 - **Add/adjust assessment roles**: edit `ASSESS_ROLES` in
   `reconagent/core/coordinator.py` — each key becomes a parallel agent.
-- **Tune parallelism**: `agent.parallel` and `agent.max_parallel` in config.
-  Each parallel agent gets its own sandbox, so mind your API rate limits and
-  the target's load.
+- **Tune parallelism**: `agent.parallel` and `agent.max_parallel` (assessment
+  agents), and `agent.screenshot_workers` (concurrent screenshots in
+  `visual_recon`). Each parallel agent gets its own sandbox, so mind your API
+  rate limits and the target's load.
+- **Pin tool versions**: the sandbox tools are pinned via build args in
+  `sandbox/Dockerfile` (`HTTPX_VERSION`, `NUCLEI_VERSION`, …). Override at build
+  time, e.g. `docker build --build-arg NUCLEI_VERSION=v3.11.0 -t reconagent-sandbox:latest sandbox/`.
 - **Resume/replay**: read `events.jsonl` back to reconstruct a run.
 
 ## Tests

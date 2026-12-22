@@ -14,19 +14,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         sqlmap \
     && rm -rf /var/lib/apt/lists/*
 
-# ---- ProjectDiscovery tooling + ffuf (Go) ----------------------------------
-# Pinned-ish via @latest; pin to tags in a real build for reproducibility.
-RUN go install -v github.com/projectdiscovery/httpx/cmd/httpx@latest        && \
-    go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest    && \
-    go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest && \
-    go install -v github.com/ffuf/ffuf/v2@latest                             && \
+# ---- Pinned tool versions (override at build: --build-arg NUCLEI_VERSION=...) -
+ARG HTTPX_VERSION=v1.13.1
+ARG NUCLEI_VERSION=v3.11.0
+ARG SUBFINDER_VERSION=v2.17.0
+ARG FFUF_VERSION=v2.3.0
+ARG PLAYWRIGHT_VERSION=1.49.0
+
+# ---- ProjectDiscovery tooling + ffuf (Go), pinned for reproducible builds ----
+RUN go install -v github.com/projectdiscovery/httpx/cmd/httpx@${HTTPX_VERSION}          && \
+    go install -v github.com/projectdiscovery/nuclei/v3/cmd/nuclei@${NUCLEI_VERSION}    && \
+    go install -v github.com/projectdiscovery/subfinder/v2/cmd/subfinder@${SUBFINDER_VERSION} && \
+    go install -v github.com/ffuf/ffuf/v2@${FFUF_VERSION}                               && \
     cp /root/go/bin/* /usr/local/bin/ 2>/dev/null || true
 
 # Pull nuclei templates at build time so runs don't stall on first use
 RUN nuclei -update-templates -silent || true
 
 # ---- Playwright + Chromium for dynamic web testing -------------------------
-RUN pip3 install --no-cache-dir --break-system-packages playwright==1.49.0 && \
+RUN pip3 install --no-cache-dir --break-system-packages playwright==${PLAYWRIGHT_VERSION} && \
     playwright install --with-deps chromium
 
 # A small, common wordlist for ffuf (swap for SecLists in a real build)

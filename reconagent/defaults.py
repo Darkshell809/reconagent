@@ -23,6 +23,7 @@ DEFAULT_CONFIG: dict = {
         "tool_output_limit": 8000,
         "parallel": True,
         "max_parallel": 3,
+        "screenshot_workers": 5,   # concurrent screenshots in visual_recon
     },
     "sandbox": {
         "image": "reconagent-sandbox:latest",
