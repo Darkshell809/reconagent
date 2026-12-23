@@ -15,6 +15,10 @@ from ..tools import TOOL_SCHEMAS, Toolbox
 
 console = Console()
 
+# Drop params a given model doesn't support (e.g. some models only allow
+# temperature=1) instead of erroring, so reconagent stays model-agnostic.
+litellm.drop_params = True
+
 SYSTEM_PROMPT = """You are an autonomous security testing agent operating under \
 explicit written authorization. You are testing ONLY the targets in scope; the \
 tool layer will refuse anything out of scope, so do not waste steps on it.
