@@ -14,7 +14,7 @@ import os
 
 DEFAULT_CONFIG: dict = {
     "llm": {
-        "model": "anthropic/claude-sonnet-4-5",
+        "model": "anthropic/claude-sonnet-5-6",
         "temperature": 0.2,
         "max_tokens": 4096,
     },
