@@ -134,6 +134,35 @@ python -m reconagent view run-20261222-...  --port 9000
 It auto-refreshes every 2s and shows the agent activity feed (scope-refused
 calls in red), confirmed findings by severity, and the screenshot gallery.
 
+## Authenticated testing
+
+Log in once and run the whole engagement as a logged-in user — the real value
+for finding authenticated IDOR, privilege escalation, and post-login attack
+surface. Point it at the login page and give credentials:
+
+```bash
+reconagent -t https://app.example.com \
+  --login-url https://app.example.com/login \
+  --username you@example.com --password 'secret'
+```
+
+Keep the password out of shell history with env vars instead:
+
+```bash
+export RECON_USERNAME=you@example.com
+export RECON_PASSWORD='secret'
+reconagent -t https://app.example.com --login-url https://app.example.com/login
+```
+
+How it works: a headless-Chromium `login` runs first, auto-detecting the
+username/password fields (override with `--user-field` / `--pass-field` /
+`--submit` CSS selectors if needed). The resulting session (cookies +
+localStorage) is saved and shared into every agent's sandbox, so all browser
+actions are authenticated and `http_request` / `curl` to **in-scope target
+hosts** are sent with the session cookie automatically. The cookie is never
+sent to third-party recon services (crt.sh, archives, DoH). Credentials and the
+session are kept out of the report and events log.
+
 ## Reports
 
 Every run writes three formats to the run dir:

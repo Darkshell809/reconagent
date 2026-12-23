@@ -41,3 +41,14 @@ scope:
   deny:
     - "*.gov"
     - "*.mil"
+
+# Authenticated testing (optional). Usually set via CLI/env instead:
+#   --login-url / --username / --password, or RECON_LOGIN_URL /
+#   RECON_USERNAME / RECON_PASSWORD. Field selectors are auto-detected.
+# auth:
+#   login_url: "https://app.example.com/login"
+#   username: "you@example.com"
+#   password: "secret"            # prefer env var over committing this
+#   user_selector: null           # CSS override if auto-detect misses
+#   pass_selector: null
+#   submit_selector: null

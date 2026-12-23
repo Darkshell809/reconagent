@@ -66,6 +66,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dashboard", action="store_true",
                     help="Serve the live dashboard while the scan runs.")
     ap.add_argument("--port", type=int, default=8787, help="Dashboard port.")
+    # --- authenticated testing (form login) ---
+    ap.add_argument("--login-url", help="Login page URL (enables authenticated testing).")
+    ap.add_argument("--username", "--email", dest="username",
+                    help="Username or email (or set RECON_USERNAME).")
+    ap.add_argument("--password", help="Password (prefer RECON_PASSWORD to keep it "
+                                       "out of shell history).")
+    ap.add_argument("--user-field", help="CSS selector for the username/email input "
+                                         "(auto-detected if omitted).")
+    ap.add_argument("--pass-field", help="CSS selector for the password input.")
+    ap.add_argument("--submit", help="CSS selector for the submit button.")
     ap.add_argument("--name", help="Run name (default: timestamp).")
     ap.add_argument("--runs-dir", default="runs")
     args = ap.parse_args(argv)
@@ -80,11 +90,32 @@ def main(argv: list[str] | None = None) -> int:
         console.print("[yellow]Warning:[/yellow] no API key env var set. "
                       "LiteLLM expects e.g. ANTHROPIC_API_KEY or OPENAI_API_KEY.")
 
+    # Authenticated testing: build auth config from flags/env.
+    login_url = args.login_url or os.getenv("RECON_LOGIN_URL")
+    if login_url:
+        cfg["auth"] = {
+            "login_url": login_url,
+            "username": args.username or os.getenv("RECON_USERNAME", ""),
+            "password": args.password or os.getenv("RECON_PASSWORD", ""),
+            "user_selector": args.user_field,
+            "pass_selector": args.pass_field,
+            "submit_selector": args.submit,
+        }
+        if not cfg["auth"]["username"] or not cfg["auth"]["password"]:
+            console.print("[yellow]Warning:[/yellow] --login-url set but username/"
+                          "password missing (use --username/--password or "
+                          "RECON_USERNAME/RECON_PASSWORD).")
+
     # Auto-scope: if the config didn't set an allowlist, derive it from the
     # target so no file editing is needed per engagement.
     if not cfg["scope"].get("allow"):
         cfg["scope"]["allow"] = Scope.allow_for_target(args.target)
     cfg["scope"]["allow"] = sorted(set(cfg["scope"]["allow"]) | set(args.scope))
+    # Ensure the login URL's host is in scope so the login step isn't refused.
+    if login_url:
+        cfg["scope"]["allow"] = sorted(
+            set(cfg["scope"]["allow"]) | set(Scope.allow_for_target(login_url))
+        )
 
     scope = Scope.from_config(cfg)
     console.print(f"[dim]Scope:[/dim] allow={scope.allow} deny={scope.deny}")

@@ -24,6 +24,7 @@ from rich.console import Console
 
 from .agent import Agent
 from .state import RunState
+from .. import auth
 from ..sandbox import Sandbox
 
 console = Console()
@@ -70,17 +71,47 @@ class Coordinator:
         self.parallel = cfg.get("agent", {}).get("parallel", True)
         self.max_workers = cfg.get("agent", {}).get("max_parallel", 3)
         self._recon_sandbox = recon_sandbox  # reused for sequential mode
+        self.auth = cfg.get("auth") or None
+        # host path to the saved session, set once login succeeds
+        self.auth_state_file: str | None = None
+        self.auth_cookie: str = ""
 
     def _new_sandbox(self) -> Sandbox:
         return Sandbox(self.cfg)
 
+    def _prime_sandbox(self, sb: Sandbox) -> None:
+        """Copy the authenticated session into a freshly started sandbox."""
+        if self.auth_state_file:
+            sb.copy_in(self.auth_state_file, auth.SANDBOX_STATE)
+
+    def _login(self, sb: Sandbox) -> None:
+        """Perform login once in sb and record the session for all agents."""
+        host_state = self.state.dir / "auth_state.json"
+        console.rule("[bold green]Phase 0: authentication")
+        ok, msg = auth.perform_login(sb, self.auth, self.scope, host_state)
+        self.state.log("auth", {"ok": ok, "message": msg,
+                                "login_url": self.auth.get("login_url")})
+        if ok:
+            self.auth_state_file = str(host_state)
+            self.auth_cookie = auth.cookie_header_from_state(str(host_state))
+            self.cfg.setdefault("agent", {})["_auth_cookie"] = self.auth_cookie
+            console.print(f"[green]Authenticated[/green] as "
+                          f"{self.auth.get('username', '?')}")
+        else:
+            console.print(f"[yellow]Auth failed, continuing unauthenticated:[/yellow] {msg}")
+
     def run(self, target: str, instruction: str | None = None) -> None:
-        # ---- Phase 1: recon (single agent) ----
-        console.rule("[bold green]Phase 1: recon")
+        # ---- Phase 0: authentication (optional) ----
         recon_sb = self._recon_sandbox or self._new_sandbox()
         owns_recon = self._recon_sandbox is None
         if owns_recon:
             recon_sb.start()
+        if self.auth:
+            self._login(recon_sb)
+            self._prime_sandbox(recon_sb)
+
+        # ---- Phase 1: recon (single agent) ----
+        console.rule("[bold green]Phase 1: recon")
         try:
             recon_agent = Agent(self.cfg, recon_sb, self.scope,
                                 self.state, label="recon")
@@ -116,6 +147,7 @@ class Coordinator:
         sb = self._new_sandbox()
         try:
             with sb:
+                self._prime_sandbox(sb)   # authenticated session, if any
                 agent = Agent(self.cfg, sb, self.scope, self.state, label=label)
                 summary = agent.run(objective)
         except Exception as e:  # noqa: BLE001 - isolate one agent's failure

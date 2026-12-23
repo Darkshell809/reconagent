@@ -60,6 +60,16 @@ class Sandbox:
         )
         return r.returncode == 0
 
+    def copy_in(self, src: str, dest: str) -> bool:
+        """docker cp a host file into the sandbox (e.g. a saved auth session)."""
+        if not self._started:
+            self.start()
+        r = subprocess.run(
+            ["docker", "cp", src, f"{self.name}:{dest}"],
+            capture_output=True, text=True,
+        )
+        return r.returncode == 0
+
     def stop(self) -> None:
         if self._started:
             subprocess.run(["docker", "kill", self.name],

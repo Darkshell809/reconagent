@@ -324,6 +324,53 @@ class TestReports(unittest.TestCase):
             self.assertEqual(len(data["visual_recon"]), 1)
 
 
+class TestAuth(unittest.TestCase):
+    def test_cookie_header_from_state(self):
+        from reconagent import auth
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth_state.json"
+            p.write_text(json.dumps({"cookies": [
+                {"name": "session", "value": "abc"},
+                {"name": "csrf", "value": "xyz"},
+            ]}))
+            self.assertEqual(auth.cookie_header_from_state(str(p)),
+                             "session=abc; csrf=xyz")
+
+    def test_login_command_shape(self):
+        from reconagent import auth
+        cmd = auth.login_command({"login_url": "https://app.example.com/login",
+                                  "username": "u", "password": "p"})
+        self.assertIn("browser_driver.py", cmd)
+        self.assertIn("login", cmd)
+
+    def test_login_url_scope_checked(self):
+        from reconagent import auth
+        from reconagent.scope import Scope
+        ok, msg = auth.perform_login(
+            FakeSandbox(), {"login_url": "https://evil.com/login",
+                            "username": "u", "password": "p"},
+            Scope(allow=["app.example.com"], deny=[]), Path("/tmp/x.json"))
+        self.assertFalse(ok)
+        self.assertIn("refused", msg)
+
+    def test_cookie_injected_for_target_not_recon(self):
+        from reconagent.scope import Scope
+        from reconagent.core.state import RunState
+        from reconagent.tools import Toolbox
+        s = Scope(allow=["app.example.com"], deny=[], recon=["crt.sh"])
+        with tempfile.TemporaryDirectory() as d:
+            st = RunState(d)
+            tb = Toolbox(FakeSandbox(), s, st, auth_cookie="session=abc")
+            self.assertEqual(tb._auth_for("https://app.example.com/x"), "session=abc")
+            self.assertEqual(tb._auth_for("https://crt.sh/?q=x"), "")  # not to recon
+            # run_shell curl: cookie added for target, withheld from recon host
+            self.assertIn("Cookie: session=abc",
+                          tb._maybe_auth_curl("curl https://app.example.com/a"))
+            self.assertNotIn("Cookie",
+                             tb._maybe_auth_curl("curl https://crt.sh/?q=x"))
+            st.close()
+
+
 class TestDashboard(unittest.TestCase):
     def test_writes_html(self):
         from reconagent import dashboard

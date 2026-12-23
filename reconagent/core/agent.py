@@ -46,11 +46,21 @@ class Agent:
             sandbox, scope, state,
             limit=cfg["agent"]["tool_output_limit"],
             screenshot_workers=cfg["agent"].get("screenshot_workers", 5),
+            auth_cookie=cfg["agent"].get("_auth_cookie", ""),
         )
 
     def run(self, objective: str) -> str:
+        system = SYSTEM_PROMPT
+        if self.tools.auth_cookie:
+            system += (
+                "\n\nYou are AUTHENTICATED as a logged-in user: browser actions "
+                "carry the session and http_request/curl to in-scope hosts are "
+                "sent with the session cookie automatically. Exercise post-login "
+                "surface — IDOR, horizontal/vertical privilege escalation, access "
+                "control on authenticated endpoints, and session/JWT handling."
+            )
         msgs = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system},
             {"role": "user", "content": objective},
         ]
         self.state.log("objective", {"agent": self.label, "text": objective})

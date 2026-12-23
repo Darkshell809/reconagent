@@ -44,7 +44,9 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "name": "http_request",
             "description": (
                 "Make a single HTTP request against an in-scope URL and return "
-                "status, headers and body. Prefer this over curl for clean output."
+                "status, headers and body. Prefer this over curl for clean output. "
+                "When the run is authenticated, the session cookie is added "
+                "automatically for in-scope target hosts."
             ),
             "parameters": {
                 "type": "object",
@@ -152,14 +154,31 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
 
 class Toolbox:
     def __init__(self, sandbox: Sandbox, scope: Scope, state,
-                 limit: int = 8000, screenshot_workers: int = 5):
+                 limit: int = 8000, screenshot_workers: int = 5,
+                 auth_cookie: str = ""):
         self.sandbox = sandbox
         self.scope = scope
         self.state = state      # RunState, for findings
         self.limit = limit
         self.screenshot_workers = max(1, screenshot_workers)
+        self.auth_cookie = auth_cookie   # sent to in-scope target hosts only
         self.done = False
         self.final_summary = ""
+
+    def _is_target_host(self, host: str) -> bool:
+        """True for an in-scope target host, but NOT a third-party recon service
+        (so the session cookie never leaks to crt.sh, archives, DoH, etc.)."""
+        if any(self.scope._match(host, p) for p in self.scope.recon):
+            return False
+        return any(self.scope._match(host, p) for p in self.scope.allow)
+
+    def _auth_for(self, url: str) -> str:
+        """Session Cookie header for an in-scope target URL, else empty."""
+        if not self.auth_cookie:
+            return ""
+        from urllib.parse import urlparse
+        host = urlparse(url if "//" in url else "//" + url).hostname or ""
+        return self.auth_cookie if self._is_target_host(host) else ""
 
     def _clip(self, s: str) -> str:
         return s if len(s) <= self.limit else s[: self.limit] + "\n...[truncated]"
@@ -169,15 +188,30 @@ class Toolbox:
         ok, reason = self.scope.check_command(cmd)
         if not ok:
             return f"REFUSED: {reason}"
+        cmd = self._maybe_auth_curl(cmd)
         return self._clip(self.sandbox.exec(cmd, timeout=timeout))
+
+    def _maybe_auth_curl(self, cmd: str) -> str:
+        """Add the session cookie to a curl command only when every host it
+        references is an in-scope target (never a recon service)."""
+        if not self.auth_cookie or "curl" not in cmd or "cookie" in cmd.lower():
+            return cmd
+        hosts = self.scope.hosts_in(cmd)
+        if hosts and all(self._is_target_host(h) for h in hosts):
+            return cmd + f" -H 'Cookie: {self.auth_cookie}'"
+        return cmd
 
     def http_request(self, url: str, method: str = "GET",
                      headers: dict | None = None, body: str | None = None) -> str:
         ok, reason = self.scope.check_url(url)
         if not ok:
             return f"REFUSED: {reason}"
+        headers = dict(headers or {})
+        cookie = self._auth_for(url)
+        if cookie and not any(k.lower() == "cookie" for k in headers):
+            headers["Cookie"] = cookie
         # executed via curl in-sandbox so it shares the target network/isolation
-        hdrs = " ".join(f"-H {json.dumps(f'{k}: {v}')}" for k, v in (headers or {}).items())
+        hdrs = " ".join(f"-H {json.dumps(f'{k}: {v}')}" for k, v in headers.items())
         data = f"--data {json.dumps(body)}" if body else ""
         cmd = f"curl -sS -i -X {method} {hdrs} {data} {json.dumps(url)}"
         return self._clip(self.sandbox.exec(cmd))
