@@ -111,6 +111,24 @@ class TestScope(unittest.TestCase):
         ok, _ = s.check_command("curl http://evil.com/robots.txt")
         self.assertFalse(ok)  # evil.com still caught; only robots.txt is ignored
 
+    def test_recon_service_allowed(self):
+        # passive-recon services (crt.sh etc.) may be queried though not target
+        from reconagent.scope import Scope
+        from reconagent.defaults import build_config
+        cfg = build_config(None)
+        cfg["scope"]["allow"] = ["testphp.vulnweb.com"]
+        s = Scope.from_config(cfg)
+        self.assertTrue(s.check_command(
+            "curl 'https://crt.sh/?q=%25.vulnweb.com'")[0])
+        self.assertTrue(s.check_url("https://web.archive.org/x")[0])
+        # a random third-party host is still refused
+        self.assertFalse(s.check_command("curl https://evil-c2.com/x")[0])
+
+    def test_recon_disabled_when_empty(self):
+        from reconagent.scope import Scope
+        s = Scope(allow=["testphp.vulnweb.com"], deny=[], recon=[])
+        self.assertFalse(s.check_url("https://crt.sh/?q=x")[0])
+
     def test_deny_wins(self):
         from reconagent.scope import Scope
         from reconagent.defaults import build_config

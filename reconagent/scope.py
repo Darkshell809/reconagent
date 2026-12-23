@@ -10,10 +10,12 @@ from __future__ import annotations
 import fnmatch
 import ipaddress
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
-# crude host/ip extractor for free-form shell commands
+# Full URLs (parsed with urlparse so path/query never leak into host matching)
+_URL_RE = re.compile(r"""https?://[^\s'"<>|)\\]+""")
+# Bare host/ip fallback for non-URL args (e.g. `nmap app.example.com`)
 _HOST_RE = re.compile(
     r"\b(?:https?://)?((?:[a-zA-Z0-9_-]+\.)+[a-zA-Z]{2,}|\d{1,3}(?:\.\d{1,3}){3})\b"
 )
@@ -34,11 +36,13 @@ woff woff2 ttf eot mp4 webm mp3 wav
 class Scope:
     allow: list[str]
     deny: list[str]
+    recon: list[str] = field(default_factory=list)
 
     @classmethod
     def from_config(cls, cfg: dict) -> "Scope":
         s = cfg.get("scope", {})
-        return cls(allow=s.get("allow", []), deny=s.get("deny", []))
+        return cls(allow=s.get("allow", []), deny=s.get("deny", []),
+                   recon=s.get("recon_services", []))
 
     # Small subset of the Public Suffix List: multi-label suffixes where the
     # registrable domain is the last THREE labels, not two. Extend as needed.
@@ -101,15 +105,26 @@ class Scope:
     def host_allowed(self, host: str) -> bool:
         if any(self._match(host, p) for p in self.deny):
             return False
-        return any(self._match(host, p) for p in self.allow)
+        # target scope, or a permitted read-only recon/OSINT service
+        return (any(self._match(host, p) for p in self.allow)
+                or any(self._match(host, p) for p in self.recon))
 
     def hosts_in(self, text: str) -> list[str]:
-        out = []
+        out: list[str] = []
+        spans: list[tuple[int, int]] = []
+        # 1) Full URLs -> hostname via urlparse (path/query can't leak in).
+        for m in _URL_RE.finditer(text):
+            spans.append((m.start(), m.end()))
+            h = urlparse(m.group(0)).hostname
+            if h:
+                out.append(h)
+        # 2) Bare host-like tokens OUTSIDE any URL (e.g. `nmap app.example.com`),
+        #    skipping filenames mistaken for hosts (robots.txt, index.php, ...).
         for m in _HOST_RE.finditer(text):
+            if any(s <= m.start() < e for s, e in spans):
+                continue
             host = m.group(1)
-            last = host.rsplit(".", 1)[-1].lower()
-            # skip filenames/paths mistaken for hosts (robots.txt, index.php, ...)
-            if last in _FILE_EXTS:
+            if host.rsplit(".", 1)[-1].lower() in _FILE_EXTS:
                 continue
             out.append(host)
         return out

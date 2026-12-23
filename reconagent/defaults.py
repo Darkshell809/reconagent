@@ -36,6 +36,26 @@ DEFAULT_CONFIG: dict = {
     "scope": {
         "allow": [],
         "deny": ["*.gov", "*.mil"],
+        # Read-only passive-recon / OSINT services the agent may QUERY even
+        # though they aren't the target (cert transparency, archives, DoH).
+        # Set to [] to forbid third-party lookups (tighter OPSEC: the target
+        # is never revealed to an outside service).
+        "recon_services": [
+            "crt.sh",
+            "*.crt.sh",
+            "web.archive.org",
+            "archive.org",
+            "otx.alienvault.com",
+            "api.certspotter.com",
+            "rapiddns.io",
+            "*.rapiddns.io",
+            "dns.google",
+            "cloudflare-dns.com",
+            "hackertarget.com",
+            "api.hackertarget.com",
+            "urlscan.io",
+            "*.urlscan.io",
+        ],
     },
 }
 
