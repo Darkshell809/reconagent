@@ -172,9 +172,32 @@ on every push.
 ## Install
 
 ```bash
-pip install -e .        # gives you a `reconagent` command
+pip install -e .        # gives you a `reconagent` command (editable: git pull picks up changes)
 # then: reconagent -t https://app.example.com --dashboard
 ```
+
+## Troubleshooting
+
+Common first-run snags (mostly environment, not the tool):
+
+- **`Cannot connect to the Docker daemon`** — Docker isn't running. Start Docker
+  Desktop (`open -a Docker` on macOS) or `colima start`, confirm with
+  `docker info`, then rebuild/run.
+- **`externally-managed-environment` on `pip install`** — install into a venv:
+  `python3 -m venv .venv && source .venv/bin/activate && pip install -e .`
+- **`Missing Anthropic API Key` / `no API key env var set`** — export the key in
+  the *same* terminal tab you run from (exports don't cross tabs):
+  `export ANTHROPIC_API_KEY=sk-ant-...`. Verify with `echo ${#ANTHROPIC_API_KEY}`
+  (should be ~100+, not 0). For OpenAI use `OPENAI_API_KEY` and `-m openai/gpt-5`.
+- **`credit balance is too low` / billing error** — API credits are separate
+  from a Claude.ai subscription. Add a few dollars at
+  console.anthropic.com → Billing.
+- **`model: ... was not found` / `was retired`** — models get deprecated. Pass a
+  current one with `-m anthropic/claude-sonnet-5-6` (or edit `llm.model`).
+- **`does not support temperature=...`** — handled: `litellm.drop_params` drops
+  params a model rejects. If you see it on an old checkout, `git pull`.
+- **No API billing?** Run a local model free via Ollama:
+  `ollama pull llama3.1` then `reconagent -t ... -m ollama/llama3.1`.
 
 ## Safety / authorization
 
