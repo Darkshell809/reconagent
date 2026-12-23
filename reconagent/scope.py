@@ -18,6 +18,17 @@ _HOST_RE = re.compile(
     r"\b(?:https?://)?((?:[a-zA-Z0-9_-]+\.)+[a-zA-Z]{2,}|\d{1,3}(?:\.\d{1,3}){3})\b"
 )
 
+# Final labels that mean "this is a filename/path", not a hostname. Without this
+# the extractor flags robots.txt, index.php, sitemap.xml, etc. as out-of-scope
+# hosts and refuses legitimate in-scope requests.
+_FILE_EXTS = frozenset("""
+txt xml json html htm php asp aspx jsp js mjs ts css map md markdown yml yaml
+png jpg jpeg gif svg ico webp bmp pdf doc docx xls xlsx csv tsv
+zip gz tgz tar bz2 xz 7z rar bak old orig swp log conf cfg ini env
+py rb pl sh cgi do action jar war class go rs c cpp h sql db sqlite
+woff woff2 ttf eot mp4 webm mp3 wav
+""".split())
+
 
 @dataclass
 class Scope:
@@ -93,7 +104,15 @@ class Scope:
         return any(self._match(host, p) for p in self.allow)
 
     def hosts_in(self, text: str) -> list[str]:
-        return [m.group(1) for m in _HOST_RE.finditer(text)]
+        out = []
+        for m in _HOST_RE.finditer(text):
+            host = m.group(1)
+            last = host.rsplit(".", 1)[-1].lower()
+            # skip filenames/paths mistaken for hosts (robots.txt, index.php, ...)
+            if last in _FILE_EXTS:
+                continue
+            out.append(host)
+        return out
 
     def check_command(self, cmd: str) -> tuple[bool, str]:
         """Return (ok, reason). Rejects if any extracted host is out of scope."""

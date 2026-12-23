@@ -93,6 +93,24 @@ class TestScope(unittest.TestCase):
     def test_local_command_allowed(self):
         self.assertTrue(self.s.check_command("cat /etc/hosts")[0])
 
+    def test_filename_not_treated_as_host(self):
+        # a URL path with a filename must not be flagged as an out-of-scope host
+        from reconagent.scope import Scope
+        s = Scope(allow=["testphp.vulnweb.com"], deny=[])
+        for cmd in [
+            "curl -s http://testphp.vulnweb.com/robots.txt",
+            "curl http://testphp.vulnweb.com/index.php?id=1",
+            "ffuf -u http://testphp.vulnweb.com/sitemap.xml",
+        ]:
+            ok, reason = s.check_command(cmd)
+            self.assertTrue(ok, f"wrongly refused: {cmd} ({reason})")
+
+    def test_out_of_scope_host_still_refused_with_path(self):
+        from reconagent.scope import Scope
+        s = Scope(allow=["testphp.vulnweb.com"], deny=[])
+        ok, _ = s.check_command("curl http://evil.com/robots.txt")
+        self.assertFalse(ok)  # evil.com still caught; only robots.txt is ignored
+
     def test_deny_wins(self):
         from reconagent.scope import Scope
         from reconagent.defaults import build_config
